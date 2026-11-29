@@ -1,0 +1,9 @@
+[Unit]
+Description=Gress: refrescar datos de Fail2ban cada 10 minutos
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Gress: datos de Fail2ban para /estado
+After=fail2ban.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/gress/app/scripts/estado_root.sh
+StateDirectory=gress-estado
+StateDirectoryMode=0755
+ProtectHome=yes
+PrivateTmp=yes

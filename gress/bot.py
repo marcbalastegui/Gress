@@ -21,6 +21,8 @@ from gress.avisos import (
 from gress import memoria
 from gress import videos
 from gress import importador
+from gress import monitor
+
 
 logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(message)s",
@@ -186,6 +188,7 @@ def main():
     memoria.iniciar()  # Crea las tablas si no existen
     videos.iniciar()
     importador.iniciar()
+    monitor.iniciar()
 
     app = (
         ApplicationBuilder()
@@ -212,12 +215,15 @@ def main():
     app.add_handler(CommandHandler("monetizacion", videos.monetizacion, filters=SOLO_MARC))
     app.add_handler(CommandHandler(["top"] + [f"top{i}" for i in range(1, 11)], videos.top, filters=SOLO_MARC))
     app.add_handler(MessageHandler(SOLO_MARC & filters.Document.FileExtension("csv"), importador.recibir_csv))
+    app.add_handler(CommandHandler("estado", monitor.estado, filters=SOLO_MARC))
     # Mensajes de texto
     app.add_handler(MessageHandler(SOLO_MARC & filters.TEXT & ~filters.COMMAND, texto))
     app.add_handler(MessageHandler(~SOLO_MARC, intruso))
 
     # Tareas programadas
     jq = app.job_queue
+    app.job_queue.run_repeating(monitor.comprobar, interval=600, first=60)
+    app.job_queue.run_once(monitor.aviso_arranque, when=15)
     jq.run_daily(videos.comprobar_monetizacion, time=datetime.time(21, 0, tzinfo=MADRID), name="monetizacion")
     jq.run_daily(resumen_manana, time=datetime.time(7, 30, tzinfo=MADRID), name="resumen_manana")
     jq.run_repeating(comprobar_proximos, interval=300, first=10, name="avisos_eventos")
