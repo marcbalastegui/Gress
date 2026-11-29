@@ -127,7 +127,7 @@ async def videos_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception:
         log.exception("Error leyendo los vídeos")
         texto = "No he podido leer YouTube. Mira los logs."
-    await update.message.reply_text(texto)
+    await update.message.reply_text(texto, parse_mode="HTML")
 
 async def texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if await videos.recibir_tema(update, context):

@@ -15,6 +15,7 @@ Enlace automático: si en una plataforma aparece una publicación el mismo día
 """
 import asyncio
 import datetime
+import html
 import logging
 from contextlib import closing
 from statistics import median
@@ -170,6 +171,37 @@ def _dia_madrid(iso):
 
 def _miles(n):
     return "?" if n is None else f"{n:,}".replace(",", ".")
+
+
+def _corto(n):
+    """Número compacto para tablas: 950, 12.4k, 1.2M."""
+    if n is None:
+        return "-"
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}M"
+    if n >= 10_000:
+        return f"{n / 1000:.0f}k"
+    if n >= 1_000:
+        return f"{n / 1000:.1f}k"
+    return str(n)
+
+
+def _recortar(texto, ancho):
+    texto = texto or ""
+    return texto if len(texto) <= ancho else texto[: ancho - 1] + "…"
+
+
+def _pre(lineas):
+    """Bloque monoespaciado de Telegram (parse_mode HTML): las columnas quedan alineadas."""
+    return "<pre>" + html.escape("\n".join(lineas)) + "</pre>"
+
+
+def _fila(celdas, anchos):
+    """Celdas alineadas: la primera columna de texto a la izquierda, los números a la derecha."""
+    partes = []
+    for c, a in zip(celdas, anchos):
+        partes.append(str(c).ljust(-a) if a < 0 else str(c).rjust(a))
+    return " ".join(partes)
 
 
 # ---------------------------------------------------------------------------
@@ -506,36 +538,38 @@ async def comprobar_videos(context: ContextTypes.DEFAULT_TYPE):
 # /videos
 # ---------------------------------------------------------------------------
 
-def _linea_publicacion(v):
-    fecha = _dia_madrid(v["publicado"]).strftime("%d/%m")
-    extra = []
-    if v.get("shares") is not None:
-        extra.append(f"{_miles(v['shares'])} compartidos")
-    if v.get("media_vista_s") is not None:
-        extra.append(f"media vista {v['media_vista_s']:.1f} s")
-    if v.get("skip_rate") is not None:
-        extra.append(f"saltado {v['skip_rate']:.0f} %")
-    detalle = f" · {' · '.join(extra)}" if extra else ""
-    return (
-        f"• {fecha}  {v['titulo']}\n"
-        f"   {_miles(v.get('views'))} vistas · {_miles(v.get('likes'))} likes · "
-        f"{_miles(v.get('comments'))} coment.{detalle}"
-    )
+# Anchos negativos = texto alineado a la izquierda; positivos = números a la derecha.
+# Total 35 caracteres: cabe en la pantalla de un móvil.
+ANCHOS_VIDEOS = (5, -12, 6, 5, 3)
+
+
+def _tabla_publicaciones(pubs):
+    lineas = [_fila(("Fecha", "Título", "Vistas", "Likes", "Com"), ANCHOS_VIDEOS),
+              "-" * 35]
+    for v in pubs:
+        lineas.append(_fila((
+            _dia_madrid(v["publicado"]).strftime("%d/%m"),
+            _recortar(v["titulo"], 12),
+            _corto(v.get("views")),
+            _corto(v.get("likes")),
+            _corto(v.get("comments")),
+        ), ANCHOS_VIDEOS))
+    return _pre(lineas)
 
 
 def texto_videos(n=6):
-    """Últimas publicaciones de cada plataforma con sus estadísticas actuales (para /videos)."""
+    """Últimas publicaciones de cada plataforma en tabla (para /videos). Devuelve HTML."""
     bloques = []
     for plataforma, obtener in _fuentes().items():
         try:
             pubs = obtener()[:n]
         except Exception:
             log.exception("No se pudo leer %s para /videos", NOMBRES[plataforma])
-            bloques.append(f"{NOMBRES[plataforma]}: no he podido leer los datos.")
+            bloques.append(f"<b>{NOMBRES[plataforma]}</b>: no he podido leer los datos.")
             continue
         if not pubs:
             continue
-        bloques.append(f"{NOMBRES[plataforma]}:\n" + "\n".join(_linea_publicacion(v) for v in pubs))
+        bloques.append(f"<b>{NOMBRES[plataforma]}</b>\n" + _tabla_publicaciones(pubs))
     return "\n\n".join(bloques) or "No hay publicaciones."
 
 
@@ -1096,20 +1130,27 @@ def texto_top(n, orden="D", plataforma=None):
     ambito = NOMBRES[plataforma] if plataforma else "todas las plataformas"
     titulo = (f"Top {len(elegidos)} {'mejores' if mejores_primero else 'peores'} vídeos "
               f"({ambito})")
-    lineas = [titulo, ""]
-    for i, d in enumerate(elegidos, 1):
-        dias = (ahora - _fecha(d["publicado"])).days
-        cat = f" · {d['categoria']}" if d["categoria"] else ""
-        if plataforma:
-            lineas.append(f"{i}. {d['titulo']}: {_miles(d['total'])} vistas")
-            lineas.append(f"   hace {dias} días{cat}")
-        else:
-            orden_p = [p for p in NOMBRES if p in d["por_plataforma"]]
-            detalle = " · ".join(f"{NOMBRES[p]} {_miles(d['por_plataforma'][p])}" for p in orden_p)
-            lineas.append(f"{i}. {d['titulo']}: {_miles(d['total'])} vistas en total")
-            lineas.append(f"   {detalle} · hace {dias} días{cat}")
-    lineas += ["", "Ojo: los vídeos más antiguos han tenido más tiempo para sumar vistas."]
-    return "\n".join(lineas)
+
+    if plataforma:
+        # Una fila por vídeo: # · título · vistas · días
+        anchos = (2, -20, 6, 4)
+        lineas = [_fila(("#", "Título", "Vistas", "Días"), anchos), "-" * 35]
+        for i, d in enumerate(elegidos, 1):
+            dias = (ahora - _fecha(d["publicado"])).days
+            lineas.append(_fila((i, _recortar(d["titulo"], 20), _corto(d["total"]), dias), anchos))
+    else:
+        # Dos líneas por vídeo: el título entero arriba y las cifras alineadas debajo
+        anchos = (2, 6, 6, 6, 6, 5)
+        lineas = [_fila(("#", "YT", "IG", "TT", "Total", "Días"), anchos), "-" * 35]
+        for i, d in enumerate(elegidos, 1):
+            dias = (ahora - _fecha(d["publicado"])).days
+            pp = d["por_plataforma"]
+            lineas.append(f"{i}. {_recortar(d['titulo'], 32)}")
+            lineas.append(_fila(("", _corto(pp.get("youtube")), _corto(pp.get("instagram")),
+                                 _corto(pp.get("tiktok")), _corto(d["total"]), dias), anchos))
+
+    return (f"<b>{html.escape(titulo)}</b>\n" + _pre(lineas) +
+            "\nOjo: los vídeos más antiguos han tenido más tiempo para sumar vistas.")
 
 
 async def top(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1143,4 +1184,4 @@ async def top(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception:
         log.exception("Error en /top")
         texto = "No he podido preparar el top. Mira los logs."
-    await update.message.reply_text(texto)
+    await update.message.reply_text(texto, parse_mode="HTML")
