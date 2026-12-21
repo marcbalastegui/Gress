@@ -22,6 +22,7 @@ from gress import memoria
 from gress import videos
 from gress import importador
 from gress import monitor
+from gress import ofertas
 
 
 logging.basicConfig(
@@ -55,7 +56,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/etiquetar - poner categoría y tema a los vídeos\n"
         "/videos - estadísticas de los últimos vídeo\n"
         "/recordatorios - recordatorios pendientes\n"
-        "/borrar_rec N - cancelar el recordatorio N\n\n"
+        "/borrar_rec N - cancelar el recordatorio N\n"
+        "/ofertas [horas] - mejores ofertas de Wallapop (48 h por defecto)\n\n"
         "Para el calendario: 'apunta que mañana...' o 'recuérdame el viernes a las 17:00...'\n"
         "Para un aviso rápido: 'recuérdame en 2 horas...' o 'recuérdame dentro de 30 minutos...'"
         "/monetizacion - progreso hacia monetizar en YouTube al texto de /start"
@@ -216,6 +218,7 @@ def main():
     app.add_handler(CommandHandler(["top"] + [f"top{i}" for i in range(1, 11)], videos.top, filters=SOLO_MARC))
     app.add_handler(MessageHandler(SOLO_MARC & filters.Document.FileExtension("csv"), importador.recibir_csv))
     app.add_handler(CommandHandler("estado", monitor.estado, filters=SOLO_MARC))
+    app.add_handler(CommandHandler("ofertas", ofertas.ofertas, filters=SOLO_MARC))
     # Mensajes de texto
     app.add_handler(MessageHandler(SOLO_MARC & filters.TEXT & ~filters.COMMAND, texto))
     app.add_handler(MessageHandler(~SOLO_MARC, intruso))
